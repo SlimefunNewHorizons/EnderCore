@@ -175,16 +175,16 @@ jobs:
             gradle build -x test
           fi
 
-      - name: Verificar que el jar existe y es coherente con la version del pom
+      - name: Verificar que el jar existe y es coherente con la version de build.gradle
         # Sin este paso, un pom sin commitear hace que Actions suba un build con la version del
         # commit anterior, y Modrinth lo rechaza como duplicado o reparte un binario viejo. Se
         # compara el nombre del jar con la version real del pom para que el fallo sea ruidoso.
         run: |
           set -euo pipefail
-          VER_POM="$(mvn -q -ntp help:evaluate -Dexpression=project.version -DforceStdout 2>/dev/null | tail -n1 | tr -d '[:space:]')"
-          JARS="$(find target -maxdepth 2 -name '*.jar' ! -name 'original-*' ! -name '*-sources.jar' ! -name '*-javadoc.jar')"
-          if [ -z "$JARS" ]; then echo "::error::No se encontro ningun jar en target/"; exit 1; fi
-          echo "Version del pom: $VER_POM"
+          VER_POM="$(./gradlew -q properties | sed -n 's/^version: //p' | tr -d '[:space:]')"
+          JARS="$(find build/libs -maxdepth 1 -name '*.jar' ! -name 'original-*' ! -name '*-sources.jar' ! -name '*-javadoc.jar')"
+          if [ -z "$JARS" ]; then echo "::error::No se encontro ningun jar en build/libs/"; exit 1; fi
+          echo "Version de build.gradle: $VER_POM"
           echo "Jars encontrados:"; echo "$JARS"
           COINCIDE=0
           for j in $JARS; do
@@ -193,8 +193,8 @@ jobs:
             esac
           done
           if [ "$COINCIDE" -ne 1 ]; then
-            echo "::error::El nombre de ningun jar contiene la version del pom ($VER_POM)."
-            echo "::error::Sube el cambio de version en pom.xml al repo antes de publicar, o el"
+            echo "::error::El nombre de ningun jar contiene la version de build.gradle ($VER_POM)."
+            echo "::error::Sube el cambio de version en build.gradle al repo antes de publicar, o el"
             echo "::error::build se publicara con una version equivocada."
             exit 1
           fi
@@ -204,14 +204,14 @@ jobs:
         id: jar
         run: |
           set -euo pipefail
-          RUTA="$(find target -maxdepth 2 -name '*.jar' \
+          RUTA="$(find build/libs -maxdepth 1 -name '*.jar' \
                   ! -name 'original-*' ! -name '*-sources.jar' ! -name '*-javadoc.jar' \
                   | head -n1)"
           if [ -z "$RUTA" ]; then echo "No se encontro el jar compilado"; exit 1; fi
           echo "ruta=$RUTA" >> "$GITHUB_OUTPUT"
-          # Modrinth exige un numero de version para cada fichero que se sube. Se toma la del
-          # pom y, si no se puede leer, se cae al sha corto del commit para no bloquear la subida.
-          VER="$(mvn -q -ntp help:evaluate -Dexpression=project.version -DforceStdout 2>/dev/null | tail -n1 | tr -d '[:space:]')"
+          # Modrinth exige un numero de version para cada fichero que se sube. Se toma la de
+          # build.gradle y, si no se puede leer, se cae al sha corto del commit para no bloquear la subida.
+          VER="$(./gradlew -q properties | sed -n 's/^version: //p' | tr -d '[:space:]')"
           case "$VER" in ''|*ERROR*|*'$'*) VER="0.0.0-${GITHUB_SHA::7}";; esac
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "Version detectada: $VER"
